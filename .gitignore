@@ -1,0 +1,19 @@
+# Simulation artifacts
+sim/out.vvp
+sim/simv
+sim/simv.daidir/
+sim/inst.data
+sim/*.log
+sim/*.vpd
+sim/*.fsdb
+sim/csrc/
+sim/DVEfiles/
+sim/ucli.key
+sim/vc_hdrs.h
+sim/stack.info.*
+
+# Temporary files
+*~
+*.swp
+*.swo
+.DS_Store
