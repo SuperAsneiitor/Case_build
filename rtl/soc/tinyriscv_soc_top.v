@@ -1,22 +1,31 @@
- /*                                                                      
+ /*
  Copyright 2020 Blue Liang, liangkangnan@163.com
-                                                                         
- Licensed under the Apache License, Version 2.0 (the "License");         
- you may not use this file except in compliance with the License.        
- You may obtain a copy of the License at                                 
-                                                                         
-     http://www.apache.org/licenses/LICENSE-2.0                          
-                                                                         
- Unless required by applicable law or agreed to in writing, software    
- distributed under the License is distributed on an "AS IS" BASIS,       
+
+ Licensed under the Apache License, Version 2.0 (the "License");
+ you may not use this file except in compliance with the License.
+ You may obtain a copy of the License at
+
+     http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS,
  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- See the License for the specific language governing permissions and     
- limitations under the License.                                          
+ See the License for the specific language governing permissions and
+ limitations under the License.
  */
 
 `include "../core/defines.v"
 
 // tinyriscv soc顶层模块
+//
+// ASIC integration notes:
+//   - All IO ports use pad wrappers (pad_input/pad_output/pad_bidir/pad_clock/pad_reset)
+//     which are transparent in simulation and replaced with foundry pad cells in
+//     ASIC synthesis (via `+define+ASIC).
+//   - External async reset rst is synchronized using reset_sync for the main
+//     clk domain. JTAG domain reset is also synchronized to jtag_TCK.
+//   - Memory (ROM/RAM) modules are ASIC-ready with SRAM macro templates
+//     inside `ifdef ASIC guards.
 module tinyriscv_soc_top(
 
     input wire clk,
@@ -45,6 +54,141 @@ module tinyriscv_soc_top(
 
     );
 
+
+    // ========================================================================
+    // Internal core signals (after pad ring, before pads)
+    // ========================================================================
+    wire clk_core;
+    wire rst_pad_core;       // reset after pad, before sync
+    wire rst_core;           // synchronized reset for main domain
+    wire jtag_rst_core;      // synchronized reset for JTAG domain
+
+    wire halted_ind_core;
+    wire uart_debug_pin_core;
+    wire uart_tx_pin_core;
+    wire uart_rx_pin_core;
+    wire [1:0] gpio_core_out;
+    wire [1:0] gpio_core_in;
+    wire [1:0] gpio_oen;
+    wire jtag_TCK_core;
+    wire jtag_TMS_core;
+    wire jtag_TDI_core;
+    wire jtag_TDO_core;
+    wire spi_miso_core;
+    wire spi_mosi_core;
+    wire spi_ss_core;
+    wire spi_clk_core;
+
+    // ========================================================================
+    // Pad Ring (transparent in simulation, foundry pad cells in ASIC)
+    // ========================================================================
+
+    // Clock pad
+    pad_clock u_pad_clk (
+        .pad (clk),
+        .core(clk_core)
+    );
+
+    // Reset pad
+    pad_reset u_pad_rst (
+        .pad (rst),
+        .core(rst_pad_core)
+    );
+
+    // Reset synchronizers — one per clock domain
+    reset_sync #(.SYNC_STAGES(2)) u_rst_sync_main (
+        .clk    (clk_core),
+        .rst_n_i(rst_pad_core),
+        .rst_n_o(rst_core)
+    );
+
+    reset_sync #(.SYNC_STAGES(2)) u_rst_sync_jtag (
+        .clk    (jtag_TCK_core),
+        .rst_n_i(rst_pad_core),
+        .rst_n_o(jtag_rst_core)
+    );
+
+    // Output pads
+    pad_output u_pad_halted_ind (
+        .core(halted_ind_core),
+        .pad (halted_ind)
+    );
+
+    pad_output u_pad_uart_tx (
+        .core(uart_tx_pin_core),
+        .pad (uart_tx_pin)
+    );
+
+    pad_output u_pad_jtag_tdo (
+        .core(jtag_TDO_core),
+        .pad (jtag_TDO)
+    );
+
+    pad_output u_pad_spi_mosi (
+        .core(spi_mosi_core),
+        .pad (spi_mosi)
+    );
+
+    pad_output u_pad_spi_ss (
+        .core(spi_ss_core),
+        .pad (spi_ss)
+    );
+
+    pad_output u_pad_spi_clk (
+        .core(spi_clk_core),
+        .pad (spi_clk)
+    );
+
+    // Input pads
+    pad_input u_pad_uart_debug (
+        .pad (uart_debug_pin),
+        .core(uart_debug_pin_core)
+    );
+
+    pad_input u_pad_uart_rx (
+        .pad (uart_rx_pin),
+        .core(uart_rx_pin_core)
+    );
+
+    pad_input u_pad_jtag_tck (
+        .pad (jtag_TCK),
+        .core(jtag_TCK_core)
+    );
+
+    pad_input u_pad_jtag_tms (
+        .pad (jtag_TMS),
+        .core(jtag_TMS_core)
+    );
+
+    pad_input u_pad_jtag_tdi (
+        .pad (jtag_TDI),
+        .core(jtag_TDI_core)
+    );
+
+    pad_input u_pad_spi_miso (
+        .pad (spi_miso),
+        .core(spi_miso_core)
+    );
+
+    // Bidirectional GPIO pads
+    pad_bidir u_pad_gpio0 (
+        .pad     (gpio[0]),
+        .core_out(gpio_core_out[0]),
+        .core_in (gpio_core_in[0]),
+        .oen     (gpio_oen[0])
+    );
+
+    pad_bidir u_pad_gpio1 (
+        .pad     (gpio[1]),
+        .core_out(gpio_core_out[1]),
+        .core_in (gpio_core_in[1]),
+        .oen     (gpio_oen[1])
+    );
+
+
+    // ========================================================================
+    // Bus Fabric (RIB) and Peripheral Interconnect
+    // ========================================================================
 
     // master 0 interface
     wire[`MemAddrBus] m0_addr_i;
@@ -132,27 +276,43 @@ module tinyriscv_soc_top(
     wire[31:0] gpio_ctrl;
     wire[31:0] gpio_data;
 
+    // tinyriscv test signals
+    wire[`RegBus] test_over_core;
+    wire[`RegBus] test_succ_core;
+
     assign int_flag = {7'h0, timer0_int};
 
     // 低电平点亮LED
     // 低电平表示已经halt住CPU
-    assign halted_ind = ~jtag_halt_req_o;
+    assign halted_ind_core = ~jtag_halt_req_o;
+
+    // GPIO control — direction is controlled by gpio_ctrl register bits
+    // gpio_ctrl[1:0] = 01 → gpio[0] output, driven by gpio_data[0]
+    // gpio_ctrl[3:2] = 01 → gpio[1] output, driven by gpio_data[1]
+    // otherwise → input (high-Z)
+    assign gpio_core_out[0] = gpio_data[0];
+    assign gpio_oen[0]      = (gpio_ctrl[1:0] != 2'b01);  // 1 = disable output
+    assign io_in[0]          = gpio_core_in[0];
+
+    assign gpio_core_out[1] = gpio_data[1];
+    assign gpio_oen[1]      = (gpio_ctrl[3:2] != 2'b01);
+    assign io_in[1]          = gpio_core_in[1];
 
 
-    always @ (posedge clk) begin
-        if (rst == `RstEnable) begin
+    always @ (posedge clk_core) begin
+        if (rst_core == `RstEnable) begin
             over <= 1'b1;
             succ <= 1'b1;
         end else begin
-            over <= ~u_tinyriscv.u_regs.regs[26];  // when = 1, run over
-            succ <= ~u_tinyriscv.u_regs.regs[27];  // when = 1, run succ, otherwise fail
+            over <= ~test_over_core;  // when = 1, run over
+            succ <= ~test_succ_core;  // when = 1, run succ, otherwise fail
         end
     end
 
     // tinyriscv处理器核模块例化
     tinyriscv u_tinyriscv(
-        .clk(clk),
-        .rst(rst),
+        .clk(clk_core),
+        .rst(rst_core),
         .rib_ex_addr_o(m0_addr_i),
         .rib_ex_data_i(m0_data_o),
         .rib_ex_data_o(m0_data_i),
@@ -171,13 +331,15 @@ module tinyriscv_soc_top(
         .jtag_halt_flag_i(jtag_halt_req_o),
         .jtag_reset_flag_i(jtag_reset_req_o),
 
-        .int_i(int_flag)
+        .int_i(int_flag),
+        .test_over_o(test_over_core),
+        .test_succ_o(test_succ_core)
     );
 
     // rom模块例化
     rom u_rom(
-        .clk(clk),
-        .rst(rst),
+        .clk(clk_core),
+        .rst(rst_core),
         .we_i(s0_we_o),
         .addr_i(s0_addr_o),
         .data_i(s0_data_o),
@@ -186,8 +348,8 @@ module tinyriscv_soc_top(
 
     // ram模块例化
     ram u_ram(
-        .clk(clk),
-        .rst(rst),
+        .clk(clk_core),
+        .rst(rst_core),
         .we_i(s1_we_o),
         .addr_i(s1_addr_o),
         .data_i(s1_data_o),
@@ -196,8 +358,8 @@ module tinyriscv_soc_top(
 
     // timer模块例化
     timer timer_0(
-        .clk(clk),
-        .rst(rst),
+        .clk(clk_core),
+        .rst(rst_core),
         .data_i(s2_data_o),
         .addr_i(s2_addr_o),
         .we_i(s2_we_o),
@@ -207,27 +369,20 @@ module tinyriscv_soc_top(
 
     // uart模块例化
     uart uart_0(
-        .clk(clk),
-        .rst(rst),
+        .clk(clk_core),
+        .rst(rst_core),
         .we_i(s3_we_o),
         .addr_i(s3_addr_o),
         .data_i(s3_data_o),
         .data_o(s3_data_i),
-        .tx_pin(uart_tx_pin),
-        .rx_pin(uart_rx_pin)
+        .tx_pin(uart_tx_pin_core),
+        .rx_pin(uart_rx_pin_core)
     );
-
-    // io0
-    assign gpio[0] = (gpio_ctrl[1:0] == 2'b01)? gpio_data[0]: 1'bz;
-    assign io_in[0] = gpio[0];
-    // io1
-    assign gpio[1] = (gpio_ctrl[3:2] == 2'b01)? gpio_data[1]: 1'bz;
-    assign io_in[1] = gpio[1];
 
     // gpio模块例化
     gpio gpio_0(
-        .clk(clk),
-        .rst(rst),
+        .clk(clk_core),
+        .rst(rst_core),
         .we_i(s4_we_o),
         .addr_i(s4_addr_o),
         .data_i(s4_data_o),
@@ -239,22 +394,22 @@ module tinyriscv_soc_top(
 
     // spi模块例化
     spi spi_0(
-        .clk(clk),
-        .rst(rst),
+        .clk(clk_core),
+        .rst(rst_core),
         .data_i(s5_data_o),
         .addr_i(s5_addr_o),
         .we_i(s5_we_o),
         .data_o(s5_data_i),
-        .spi_mosi(spi_mosi),
-        .spi_miso(spi_miso),
-        .spi_ss(spi_ss),
-        .spi_clk(spi_clk)
+        .spi_mosi(spi_mosi_core),
+        .spi_miso(spi_miso_core),
+        .spi_ss(spi_ss_core),
+        .spi_clk(spi_clk_core)
     );
 
     // rib模块例化
     rib u_rib(
-        .clk(clk),
-        .rst(rst),
+        .clk(clk_core),
+        .rst(rst_core),
 
         // master 0 interface
         .m0_addr_i(m0_addr_i),
@@ -325,9 +480,9 @@ module tinyriscv_soc_top(
 
     // 串口下载模块例化
     uart_debug u_uart_debug(
-        .clk(clk),
-        .rst(rst),
-        .debug_en_i(uart_debug_pin),
+        .clk(clk_core),
+        .rst(rst_core),
+        .debug_en_i(uart_debug_pin_core),
         .req_o(m3_req_i),
         .mem_we_o(m3_we_i),
         .mem_addr_o(m3_addr_i),
@@ -341,12 +496,12 @@ module tinyriscv_soc_top(
         .DMI_DATA_BITS(32),
         .DMI_OP_BITS(2)
     ) u_jtag_top(
-        .clk(clk),
-        .jtag_rst_n(rst),
-        .jtag_pin_TCK(jtag_TCK),
-        .jtag_pin_TMS(jtag_TMS),
-        .jtag_pin_TDI(jtag_TDI),
-        .jtag_pin_TDO(jtag_TDO),
+        .clk(clk_core),
+        .jtag_rst_n(jtag_rst_core),
+        .jtag_pin_TCK(jtag_TCK_core),
+        .jtag_pin_TMS(jtag_TMS_core),
+        .jtag_pin_TDI(jtag_TDI_core),
+        .jtag_pin_TDO(jtag_TDO_core),
         .reg_we_o(jtag_reg_we_o),
         .reg_addr_o(jtag_reg_addr_o),
         .reg_wdata_o(jtag_reg_data_o),

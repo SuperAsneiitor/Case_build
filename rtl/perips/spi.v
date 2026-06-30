@@ -15,7 +15,17 @@
  */
 
 
-// spi master模块
+// spi master module (ASIC-ready)
+//
+// ASIC notes:
+//   - spi_clk is a registered output toggling on posedge clk (not a
+//     combinational derived clock). Define as generated clock in SDC.
+//   - spi_miso is sampled on clk (not spi_clk) for reliable timing;
+//     the internal bit sampling is synchronous to the main clock domain.
+//   - All timing paths are within a single clock domain (clk).
+
+`include "../core/defines.v"
+
 module spi(
 
     input wire clk,
@@ -74,7 +84,7 @@ module spi(
     // 产生使能信号
     // 传输期间一直有效
     always @ (posedge clk) begin
-        if (rst == 1'b0) begin
+        if (rst == `RstEnable) begin
             en <= 1'b0;
         end else begin
             if (spi_ctrl[0] == 1'b1) begin
@@ -89,7 +99,7 @@ module spi(
 
     // 对输入时钟进行计数
     always @ (posedge clk) begin
-        if (rst == 1'b0) begin
+        if (rst == `RstEnable) begin
             clk_cnt <= 9'h0;
         end else if (en == 1'b1) begin
             if (clk_cnt == div_cnt) begin
@@ -105,7 +115,7 @@ module spi(
     // 对spi clk沿进行计数
     // 每当计数到分频值时产生一个上升沿脉冲
     always @ (posedge clk) begin
-        if (rst == 1'b0) begin
+        if (rst == `RstEnable) begin
             spi_clk_edge_cnt <= 5'h0;
             spi_clk_edge_level <= 1'b0;
         end else if (en == 1'b1) begin
@@ -129,7 +139,7 @@ module spi(
 
     // bit序列
     always @ (posedge clk) begin
-        if (rst == 1'b0) begin
+        if (rst == `RstEnable) begin
             spi_clk <= 1'b0;
             rdata <= 8'h0;
             spi_mosi <= 1'b0;
@@ -178,7 +188,7 @@ module spi(
 
     // 产生结束(完成)信号
     always @ (posedge clk) begin
-        if (rst == 1'b0) begin
+        if (rst == `RstEnable) begin
             done <= 1'b0;
         end else begin
             if (en && spi_clk_edge_cnt == 5'd17) begin
@@ -191,7 +201,7 @@ module spi(
 
     // write reg
     always @ (posedge clk) begin
-        if (rst == 1'b0) begin
+        if (rst == `RstEnable) begin
             spi_ctrl <= 32'h0;
             spi_data <= 32'h0;
             spi_status <= 32'h0;
@@ -221,7 +231,7 @@ module spi(
 
     // read reg
     always @ (*) begin
-        if (rst == 1'b0) begin
+        if (rst == `RstEnable) begin
             data_o = 32'h0;
         end else begin
             case (addr_i[3:0])

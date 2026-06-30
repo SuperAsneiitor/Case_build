@@ -10,18 +10,19 @@ def main():
     #print(sys.argv[0] + ' ' + sys.argv[1] + ' ' + sys.argv[2])
 
     # 1.编译rtl文件
-    cmd = r'python compile_rtl.py' + r' ..'
+    cmd = r'python3 compile_rtl.py' + r' ..'
     f = os.popen(cmd)
     f.close()
 
-    # 2.运行
+    # 2.运行（同时保存log以便与后仿对比）
     vvp_cmd = [r'vvp']
     vvp_cmd.append(r'out.vvp')
-    process = subprocess.Popen(vvp_cmd)
-    try:
-        process.wait(timeout=10)
-    except subprocess.TimeoutExpired:
-        print('!!!Fail, vvp exec timeout!!!')
+    with open('vvp_pre.log', 'w') as log_f:
+        process = subprocess.Popen(vvp_cmd, stdout=log_f, stderr=subprocess.STDOUT)
+        try:
+            process.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            print('!!!Fail, vvp exec timeout!!!')
 
 
 if __name__ == '__main__':

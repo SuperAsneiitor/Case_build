@@ -2,3 +2,22 @@
 *.o
 *.ko
 *.obj
+
+# Simulation generated files
+sim/out.vvp
+sim/tinyriscv_soc_tb.vcd
+sim/vvp_pre.log
+sim/inst.data
+
+# Post-synthesis generated files
+sim/post_synth/out_post.vvp
+sim/post_synth/post_synth_netlist.v
+sim/post_synth/tinyriscv_soc_tb_post_synth.vcd
+sim/post_synth/yosys_synth.log
+sim/post_synth/iverilog_post.log
+sim/post_synth/vvp_post.log
+sim/post_synth/__pycache__/
+
+# Python cache
+__pycache__/
+*.pyc

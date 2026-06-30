@@ -45,11 +45,19 @@ module regs(
     output reg[`RegBus] rdata2_o,         // 读寄存器2数据
 
     // to jtag
-    output reg[`RegBus] jtag_data_o       // 读寄存器数据
+    output reg[`RegBus] jtag_data_o,      // 读寄存器数据
+
+    // to soc_top: test pass/fail monitoring
+    output wire[`RegBus] test_over_o,     // regs[26] value
+    output wire[`RegBus] test_succ_o      // regs[27] value
 
     );
 
     reg[`RegBus] regs[0:`RegNum - 1];
+
+    // 测试完成/成功信号，输出到soc顶层
+    assign test_over_o = regs[26];
+    assign test_succ_o = regs[27];
 
     // 写寄存器
     always @ (posedge clk) begin

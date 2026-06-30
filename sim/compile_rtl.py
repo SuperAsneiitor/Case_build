@@ -59,6 +59,9 @@ def main():
     iverilog_cmd.append(rtl_dir + r'/rtl/utils/full_handshake_tx.v')
     iverilog_cmd.append(rtl_dir + r'/rtl/utils/gen_buf.v')
     iverilog_cmd.append(rtl_dir + r'/rtl/utils/gen_dff.v')
+    iverilog_cmd.append(rtl_dir + r'/rtl/utils/reset_sync.v')
+    # ../rtl/asic
+    iverilog_cmd.append(rtl_dir + r'/rtl/asic/pad_wrappers.v')
 
     # 编译
     process = subprocess.Popen(iverilog_cmd)

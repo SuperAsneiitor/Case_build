@@ -1,0 +1,121 @@
+# ============================================================================
+# tinyriscv Post-Synthesis Flow — Yosys Synthesis Script
+#
+# Usage:
+#   cd sim/post_synth
+#   yosys yosys_synth.ys
+#
+# Outputs:
+#   post_synth_netlist.v  — gate-level netlist (Verilog)
+#   post_synth_sdf.sdf    — Standard Delay Format (optional, needs .lib)
+#   post_synth.dot        — schematic (optional, for debug)
+#
+# Prerequisites:
+#   yosys >= 0.30  (install: sudo apt install yosys)
+# ============================================================================
+
+# ----------------------------------------------------------------------------
+# 1. Read RTL Source Files
+# ----------------------------------------------------------------------------
+# Include path for `include "defines.v"
+verilog_defaults -add -I../../rtl/core
+
+# Global defines
+read_verilog ../../rtl/core/defines.v
+
+# Utility modules
+read_verilog ../../rtl/utils/gen_dff.v
+read_verilog ../../rtl/utils/gen_buf.v
+read_verilog ../../rtl/utils/full_handshake_rx.v
+read_verilog ../../rtl/utils/full_handshake_tx.v
+read_verilog ../../rtl/utils/reset_sync.v
+
+# Debug / JTAG modules
+read_verilog ../../rtl/debug/jtag_dm.v
+read_verilog ../../rtl/debug/jtag_driver.v
+read_verilog ../../rtl/debug/jtag_top.v
+read_verilog ../../rtl/debug/uart_debug.v
+
+# Peripherals
+read_verilog ../../rtl/perips/ram.v
+read_verilog ../../rtl/perips/rom.v
+read_verilog ../../rtl/perips/timer.v
+read_verilog ../../rtl/perips/uart.v
+read_verilog ../../rtl/perips/gpio.v
+read_verilog ../../rtl/perips/spi.v
+
+# CPU Core
+read_verilog ../../rtl/core/pc_reg.v
+read_verilog ../../rtl/core/if_id.v
+read_verilog ../../rtl/core/regs.v
+read_verilog ../../rtl/core/id.v
+read_verilog ../../rtl/core/id_ex.v
+read_verilog ../../rtl/core/csr_reg.v
+read_verilog ../../rtl/core/div.v
+read_verilog ../../rtl/core/ctrl.v
+read_verilog ../../rtl/core/ex.v
+read_verilog ../../rtl/core/clint.v
+read_verilog ../../rtl/core/rib.v
+read_verilog ../../rtl/core/tinyriscv.v
+
+# ASIC pad wrappers
+read_verilog ../../rtl/asic/pad_wrappers.v
+
+# SoC top
+read_verilog ../../rtl/soc/tinyriscv_soc_top.v
+
+# ----------------------------------------------------------------------------
+# 2. Elaborate Design Hierarchy
+# ----------------------------------------------------------------------------
+hierarchy -top tinyriscv_soc_top
+hierarchy -check
+
+# ----------------------------------------------------------------------------
+# 3. Synthesis Pipeline
+# ----------------------------------------------------------------------------
+
+# Convert processes (always blocks) to logic + FFs
+proc
+
+# Basic optimizations
+opt
+
+# Extract and optimize FSMs
+fsm
+opt
+
+# Handle memories — keep synchronous RAM/ROM as block boxes
+# (they are inferred as reg arrays, keep them for behavioral sim)
+memory -nomap
+opt
+
+# Technology mapping to internal cell library
+techmap
+opt
+
+# Rename auto-generated cells for readability
+autoname
+
+# ----------------------------------------------------------------------------
+# 4. Reports & Statistics
+# ----------------------------------------------------------------------------
+stat -top tinyriscv_soc_top
+stat -width
+
+# ----------------------------------------------------------------------------
+# 5. Write Output Files
+# ----------------------------------------------------------------------------
+
+# Gate-level netlist (functional)
+# -noattr:  omit (* ... *) attributes that iverilog may not understand
+# -noexpr:  simplify expressions for readability
+write_verilog -noattr -noexpr post_synth_netlist.v
+
+# SDF for timing back-annotation (requires a .lib with timing info)
+# Uncomment when a technology library is available:
+# write_sdf post_synth_sdf.sdf
+
+# Schematic (for debugging)
+# Uncomment to generate:
+# show -format dot -prefix post_synth tinyriscv_soc_top
+# exec dot -Tpdf post_synth.dot -o post_synth_schematic.pdf
